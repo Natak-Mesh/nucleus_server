@@ -16,8 +16,12 @@ The web UI (`nucleus-webapp`, served on port 80) has two zones:
 
 - **Public zone** (no login): the server's hostname/mDNS name, live interface
   IPs, a minimal CPU/RAM readout, running/stopped status of the key services,
-  QR codes (WiFi join, TAK web UI, data-package download), and a one-tap
-  **TAK client data-package download** for ATAK/WinTAK auto-enrollment.
+  QR codes (WiFi join, TAK web UI, data-package download), a one-tap
+  **TAK client data-package download**, and a **Connection Packages** builder
+  that generates ATAK/WinTAK auto-enrollment or iTAK soft-cert packages on
+  demand (see `webapp/README.md`). Note: the standard auto-enrollment package
+  requires a TAK user account to already exist — the user logs in inside
+  ATAK/WinTAK on first connect, not at import.
 - **Admin zone** (per-unit PIN): start/stop/restart the core services and view
   the per-unit Mumble SuperUser password. The PIN is generated at setup and
   shown in the setup summary (stored in `/etc/nucleus/secrets`).

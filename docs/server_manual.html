@@ -221,6 +221,25 @@ web admin interface.</p>
 <code>caCert.p12</code>. Install it on each client device (ATAK / WinTAK), then
 set up the TAK server connection and log in.</p>
 
+<h3>Connection Packages</h3>
+<p>The <strong>Connection Packages</strong> section builds a ready-to-import
+data package on demand, so you can skip the manual trust-store setup described
+below. Two types are available:</p>
+
+<ul>
+  <li><strong>Standard (ATAK / WinTAK)</strong> &mdash; enter a connection name
+      and pick the server address, then download an auto-enrollment package.
+      Import it into ATAK/WinTAK; on first connect the app prompts for a TAK
+      username and password and enrolls its own client certificate. A server-side
+      user account must already exist (see below), and the user logs in inside
+      the app, not at import. The package contains only the public CA, so it is
+      safe to share.</li>
+  <li><strong>iTAK</strong> &mdash; enter a connection name, server address, and
+      a username, then download a soft-cert package. The client certificate is
+      minted for that username and bundled in the package, so no login is needed.
+      Each user needs their own package.</li>
+</ul>
+
 <p>Before a client device (EUD) can connect, an operator creates a user account
 on the server and then the EUD enrolls against that account using the
 intermediate CA certificate. The two subsections below cover each side.</p>

@@ -140,6 +140,16 @@ ${RUN_USER} ALL=(root) NOPASSWD: \\
     /usr/bin/systemctl start nucleus-webapp, \\
     /usr/bin/systemctl restart nucleus-webapp
 
+# Allow the Nucleus web app to mint iTAK client certificates on demand and read
+# the resulting .p12 back. makeCert.sh and the files/*.p12 it produces are owned
+# by the 'tak' user (mode 0600), so the web app runs these two commands AS 'tak'.
+# Scoped to exactly 'makeCert.sh client <name>' and reading files/*.p12 — never
+# the CA signing keystore or any other path.
+${RUN_USER} ALL=(tak) NOPASSWD: \\
+    /opt/tak/certs/makeCert.sh client *, \\
+    /usr/bin/test -f /opt/tak/certs/files/*.p12, \\
+    /usr/bin/cat /opt/tak/certs/files/*.p12
+
 # Allow the Nucleus web app to manage Tailscale (status, interactive login,
 # connect/disconnect, and switching between already-logged-in tailnets).
 # Deliberately excludes 'logout' so credentials can never be wiped from the UI.

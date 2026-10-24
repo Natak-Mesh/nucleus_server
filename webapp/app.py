@@ -109,6 +109,21 @@ def get_hostname():
     return socket.gethostname()
 
 
+def get_host_choices():
+    """
+    Return a list of host options for the connection-package forms.
+
+    The mDNS .local name comes first (survives IP changes), followed by every
+    live IPv4 address on non-loopback interfaces.
+    """
+    choices = [get_mdns_name()]
+    for iface in get_interfaces():
+        for addr in iface.get("addrs", []):
+            if addr and addr not in choices:
+                choices.append(addr)
+    return choices
+
+
 def get_mdns_name():
 
     """Return the avahi-advertised mDNS name (e.g. "nucleus-server.local")."""
@@ -258,6 +273,9 @@ def index():
         mem_used=used_mb,
         mem_total=total_mb,
         datapackage_ready=datapackage.ca_available(),
+        itak_ready=datapackage.ca_available() and datapackage.makecert_available(),
+        host_choices=get_host_choices(),
+        default_pkg_name=hostname,
         webadmin_ready=is_admin() and os.path.isfile(WEBADMIN_CERT_PATH),
         qr_wifi=qr_svg(wifi_join_string(hostname)),
         qr_share=qr_svg(share_url),
@@ -336,6 +354,49 @@ def download_webadmin():
         mimetype="application/x-pkcs12",
         headers={"Content-Disposition": 'attachment; filename="webadmin.p12"'},
     )
+
+
+# --------------------------------------------------------------------------
+# Routes — configurable connection packages (build-on-demand, public)
+# --------------------------------------------------------------------------
+def _zip_response(filename, blob):
+    """Return a .zip download Response, mirroring the existing download routes."""
+    return Response(
+        blob,
+        mimetype="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.route("/datapackage/standard", methods=["POST"])
+def datapackage_standard():
+    """Build + stream an ATAK/WinTAK auto-enrollment package from form values."""
+    name = (request.form.get("name") or "").strip() or get_hostname()
+    host = (request.form.get("host") or "").strip() or get_mdns_name()
+    try:
+        filename, blob = datapackage.build_standard_package(name, host)
+    except FileNotFoundError:
+        abort(503, "TAK CA not staged yet. Run scripts/refresh_tak_cert.sh.")
+    return _zip_response(filename, blob)
+
+
+@app.route("/datapackage/itak", methods=["POST"])
+def datapackage_itak():
+    """Build + stream an iTAK soft-cert package (mints a per-user client cert)."""
+    if not datapackage.makecert_available():
+        abort(503, "iTAK packages unavailable — TAK server not configured.")
+    name = (request.form.get("name") or "").strip() or get_hostname()
+    host = (request.form.get("host") or "").strip() or get_mdns_name()
+    username = (request.form.get("username") or "").strip()
+    try:
+        filename, blob = datapackage.build_itak_package(name, host, username)
+    except FileNotFoundError:
+        abort(503, "TAK CA not staged yet. Run scripts/refresh_tak_cert.sh.")
+    except ValueError as exc:
+        abort(400, str(exc))
+    except RuntimeError as exc:
+        abort(500, str(exc))
+    return _zip_response(filename, blob)
 
 
 # --------------------------------------------------------------------------

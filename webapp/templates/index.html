@@ -74,6 +74,20 @@
         .pkg p { margin: 0 0 0.75rem 0; font-size: 0.85rem; color: #a9b7cc; }
         .pkg .muted { color: #5a6678; }
 
+        /* connection-package builder forms */
+        .pkggrid { display: flex; gap: 1rem; flex-wrap: wrap; }
+        .pkgcard { flex: 1 1 280px; background: #141821; border: 1px solid #284064; border-radius: 8px; padding: 1rem; }
+        .pkgcard h3 { margin: 0 0 0.5rem 0; font-size: 1rem; color: #fff; }
+        .pkgcard p { margin: 0 0 0.75rem 0; font-size: 0.8rem; color: #a9b7cc; }
+        .pkgcard .muted { color: #5a6678; }
+        .pkgcard label { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #8b9bb4; margin: 0.6rem 0 0.2rem 0; }
+        .pkgcard input, .pkgcard select {
+            width: 100%; background: #0f1419; border: 1px solid #2a3444; color: #e6e6e6;
+            padding: 0.45rem 0.6rem; border-radius: 4px; font-size: 0.9rem;
+        }
+        .pkgcard .btn { margin-top: 0.8rem; }
+        .pkgcard .dl-msg { display: block; margin-top: 0.5rem; font-size: 0.8rem; color: #8b9bb4; }
+
         table { width: 100%; border-collapse: collapse; background: #141821; border-radius: 8px; overflow: hidden; }
         th, td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid #2a3444; }
         th { background: #232d3d; color: #8b9bb4; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -210,6 +224,67 @@
             staged on this unit. An operator can run
             <span class="mono">scripts/refresh_tak_cert.sh</span> once TAK is configured.</p>
         {% endif %}
+    </div>
+
+    <!-- ============== Connection packages (build on demand) ============== -->
+    <h2>Connection Packages</h2>
+    <div class="pkggrid">
+        <!-- Standard ATAK/WinTAK auto-enrollment -->
+        <div class="pkgcard">
+            <h3>Standard (ATAK / WinTAK)</h3>
+            {% if datapackage_ready %}
+                <p>Builds an auto-enrollment package. On first connect, ATAK/WinTAK
+                asks for a <strong>TAK username &amp; password</strong> &mdash; that
+                account must already exist on this server. You enter the login
+                <strong>inside the app</strong>, not here; the app then gets its own
+                client certificate automatically.</p>
+                <form id="std-form">
+                    <label for="std-name">Connection name</label>
+                    <input id="std-name" name="name" type="text" value="{{ default_pkg_name }}" autocomplete="off">
+                    <label for="std-host">Server address</label>
+                    <select id="std-host" name="host">
+                        {% for h in host_choices %}
+                        <option value="{{ h }}">{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                    <button id="std-dl" class="btn" type="submit">Download standard package &darr;</button>
+                    <span id="std-dl-msg" class="dl-msg"></span>
+                </form>
+            {% else %}
+                <p class="muted">Unavailable &mdash; the TAK CA has not been staged on
+                this unit. An operator can run
+                <span class="mono">scripts/refresh_tak_cert.sh</span> once TAK is configured.</p>
+            {% endif %}
+        </div>
+
+        <!-- iTAK soft-cert (per-user client certificate) -->
+        <div class="pkgcard">
+            <h3>iTAK</h3>
+            {% if itak_ready %}
+                <p>Builds a soft-cert package that <strong>includes a client
+                certificate</strong> minted for the username below. No separate
+                login &mdash; the identity is built in. Each user needs their own
+                package.</p>
+                <form id="itak-form">
+                    <label for="itak-name">Connection name</label>
+                    <input id="itak-name" name="name" type="text" value="{{ default_pkg_name }}" autocomplete="off">
+                    <label for="itak-host">Server address</label>
+                    <select id="itak-host" name="host">
+                        {% for h in host_choices %}
+                        <option value="{{ h }}">{{ h }}</option>
+                        {% endfor %}
+                    </select>
+                    <label for="itak-user">Username (cert name)</label>
+                    <input id="itak-user" name="username" type="text" autocomplete="off"
+                           placeholder="letters, numbers, . _ - @" pattern="[A-Za-z0-9_.@-]+" required>
+                    <button id="itak-dl" class="btn" type="submit">Download iTAK package &darr;</button>
+                    <span id="itak-dl-msg" class="dl-msg"></span>
+                </form>
+            {% else %}
+                <p class="muted">Unavailable &mdash; iTAK packages need the TAK CA
+                staged and <span class="mono">makeCert.sh</span> present on this unit.</p>
+            {% endif %}
+        </div>
     </div>
 
     <!-- ===================== QR codes ===================== -->
@@ -474,6 +549,58 @@
                     })
                     .finally(function () { btn.disabled = false; });
             });
+        })();
+
+        // Connection-package builders: POST the form values and save the
+        // returned zip as a blob. Same fetch+blob pattern as the downloads above
+        // to avoid the browser "upgrading" a navigation to https://host:8443.
+        (function () {
+            function wire(formId, url, msgId) {
+                var form = document.getElementById(formId);
+                if (!form) { return; }
+                var msg = document.getElementById(msgId);
+                form.addEventListener("submit", function (ev) {
+                    ev.preventDefault();
+                    var btn = form.querySelector("button[type=submit]");
+                    if (btn) { btn.disabled = true; }
+                    if (msg) { msg.textContent = "Building…"; }
+                    fetch(url, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        body: new FormData(form)
+                    })
+                        .then(function (resp) {
+                            if (!resp.ok) {
+                                return resp.text().then(function (t) {
+                                    throw new Error(t || ("HTTP " + resp.status));
+                                });
+                            }
+                            var name = "package.zip";
+                            var cd = resp.headers.get("Content-Disposition") || "";
+                            var m = cd.match(/filename="?([^"]+)"?/);
+                            if (m) { name = m[1]; }
+                            return resp.blob().then(function (blob) { return [blob, name]; });
+                        })
+                        .then(function (pair) {
+                            var blob = pair[0], name = pair[1];
+                            var u = URL.createObjectURL(blob);
+                            var a = document.createElement("a");
+                            a.href = u;
+                            a.download = name;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+                            if (msg) { msg.textContent = "Saved " + name; }
+                        })
+                        .catch(function (err) {
+                            if (msg) { msg.textContent = "Failed: " + err.message; }
+                        })
+                        .finally(function () { if (btn) { btn.disabled = false; } });
+                });
+            }
+            wire("std-form", "datapackage/standard", "std-dl-msg");
+            wire("itak-form", "datapackage/itak", "itak-dl-msg");
         })();
 
         // Tailscale: when a login is kicked off, poll the status endpoint to
